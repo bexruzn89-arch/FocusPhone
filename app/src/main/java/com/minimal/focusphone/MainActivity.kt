@@ -1,6 +1,7 @@
 package com.minimal.focusphone
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.AppOpsManager
 import android.content.Context
@@ -8,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -19,12 +21,14 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextClock
@@ -42,20 +46,44 @@ class MainActivity : AppCompatActivity() {
         val packageName: String
     )
 
+    private enum class BasicTab { APPS, TODOS }
+
+    // Shared header
     private lateinit var appTitle: TextView
-    private lateinit var basicHeaderSection: LinearLayout
-    private lateinit var launcherHeaderSection: LinearLayout
+
+    // Basic mode views
+    private lateinit var basicContainer: LinearLayout
     private lateinit var modeStatusText: TextView
     private lateinit var toggleModeButton: Button
-    private lateinit var bottomToggleButton: Button
     private lateinit var permissionBox: LinearLayout
-    private lateinit var listHeader: TextView
-    private lateinit var searchInput: EditText
-    private lateinit var appScrollView: ScrollView
-    private lateinit var appListContainer: LinearLayout
+    private lateinit var basicTabApps: TextView
+    private lateinit var basicTabTodos: TextView
+    private lateinit var basicAppsSection: LinearLayout
+    private lateinit var basicTodosSection: LinearLayout
+    private lateinit var basicSearchInput: EditText
+    private lateinit var basicAppListContainer: LinearLayout
+    private lateinit var todoInput: EditText
+    private lateinit var basicTodoListContainer: LinearLayout
+
+    // Focus mode views (swipeable 2-page launcher)
+    private lateinit var focusContainer: LinearLayout
+    private lateinit var focusPageTabApps: TextView
+    private lateinit var focusPageTabTodos: TextView
+    private lateinit var focusPager: HorizontalScrollView
+    private lateinit var focusPermissionBox: LinearLayout
+    private lateinit var focusSearchInput: EditText
+    private lateinit var focusAppScrollView: ScrollView
+    private lateinit var focusAppListContainer: LinearLayout
+    private lateinit var focusTodoCountText: TextView
+    private lateinit var focusTodoListContainer: LinearLayout
+    private lateinit var bottomToggleButton: Button
 
     private var allApps: List<AppItem> = emptyList()
     private var blockedSet: MutableSet<String> = mutableSetOf()
+    private var todos: MutableList<TodoItem> = mutableListOf()
+    private var currentBasicTab: BasicTab = BasicTab.APPS
+    private var currentFocusPage: Int = 0
+    private var pageWidth: Int = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,13 +92,16 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = Color.BLACK
         window.decorView.setBackgroundColor(Color.BLACK)
 
+        pageWidth = resources.displayMetrics.widthPixels
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (Prefs.isFocusMode(this@MainActivity)) {
-                    if (!searchInput.text.isNullOrEmpty()) {
-                        searchInput.setText("")
+                    when {
+                        currentFocusPage != 0 -> snapFocusPage(0)
+                        !focusSearchInput.text.isNullOrEmpty() -> focusSearchInput.setText("")
+                        else -> focusAppScrollView.smoothScrollTo(0, 0)
                     }
-                    appScrollView.smoothScrollTo(0, 0)
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -80,18 +111,18 @@ class MainActivity : AppCompatActivity() {
         })
 
         blockedSet = Prefs.getBlockedApps(this).toMutableSet()
+        todos = Prefs.getTodos(this).toMutableList()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
-            setPadding(48, 56, 48, 32)
         }
 
-        // Top Header Row
+        // Top Header Row (shared)
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 20)
+            setPadding(48, 52, 48, 16)
         }
 
         appTitle = TextView(this).apply {
@@ -116,33 +147,292 @@ class MainActivity : AppCompatActivity() {
         headerRow.addView(hyperOsButton)
         root.addView(headerRow)
 
-        // Basic Mode Top Section
-        basicHeaderSection = LinearLayout(this).apply {
+        basicContainer = buildBasicContainer()
+        focusContainer = buildFocusContainer()
+
+        root.addView(basicContainer)
+        root.addView(focusContainer)
+
+        setContentView(root)
+
+        refreshUi()
+        loadInstalledAppsAsync()
+    }
+
+    private fun buildBasicContainer(): LinearLayout {
+        val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setPadding(48, 0, 48, 28)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
         }
 
         modeStatusText = TextView(this).apply {
+            text = "MODE: BASIC"
             setTextColor(Color.WHITE)
             textSize = 26f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 8, 0, 24)
+            setPadding(0, 4, 0, 20)
         }
-        basicHeaderSection.addView(modeStatusText)
+        container.addView(modeStatusText)
 
         toggleModeButton = Button(this).apply {
+            text = "SWITCH TO FOCUS MODE"
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.06f
-            setPadding(32, 34, 32, 34)
+            setBackgroundColor(Color.WHITE)
+            setTextColor(Color.BLACK)
+            setPadding(32, 32, 32, 32)
             setOnClickListener { toggleMode() }
         }
-        basicHeaderSection.addView(toggleModeButton)
-        root.addView(basicHeaderSection)
+        container.addView(toggleModeButton)
 
-        // Dumb Phone Launcher Clock & Date Section (Focus Mode)
-        launcherHeaderSection = LinearLayout(this).apply {
+        permissionBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setPadding(0, 16, 0, 0)
+        }
+        container.addView(permissionBox)
+
+        // Basic Mode Tabs: Apps vs To-Do
+        val tabRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 22, 0, 14)
+        }
+
+        basicTabApps = TextView(this).apply {
+            text = "APPS TO BLOCK"
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.1f
+            gravity = Gravity.CENTER
             setPadding(0, 20, 0, 20)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 8
+            }
+            setOnClickListener {
+                currentBasicTab = BasicTab.APPS
+                refreshBasicTabs()
+            }
+        }
+
+        basicTabTodos = TextView(this).apply {
+            text = "TO-DO LIST"
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.1f
+            gravity = Gravity.CENTER
+            setPadding(0, 20, 0, 20)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = 8
+            }
+            setOnClickListener {
+                currentBasicTab = BasicTab.TODOS
+                refreshBasicTabs()
+            }
+        }
+
+        tabRow.addView(basicTabApps)
+        tabRow.addView(basicTabTodos)
+        container.addView(tabRow)
+
+        // Apps Section
+        basicAppsSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        basicSearchInput = makeSearchEditText("Search apps to block...") {
+            renderSelectableAppList(basicSearchInput.text?.toString()?.trim() ?: "")
+        }
+        basicAppsSection.addView(basicSearchInput)
+
+        val appsScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            ).apply {
+                topMargin = 14
+            }
+            isVerticalScrollBarEnabled = false
+        }
+        basicAppListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        appsScroll.addView(basicAppListContainer)
+        basicAppsSection.addView(appsScroll)
+        container.addView(basicAppsSection)
+
+        // To-Do Section
+        basicTodosSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        val addRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        todoInput = EditText(this).apply {
+            hint = "Add task for Focus Mode..."
+            setHintTextColor(Color.parseColor("#555555"))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setPadding(28, 22, 28, 22)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0C0C0C"))
+                setStroke(2, Color.parseColor("#242424"))
+                cornerRadius = 14f
+            }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 12
+            }
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    addTodoFromInput()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+
+        val addTodoBtn = Button(this).apply {
+            text = "ADD"
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.WHITE)
+            setPadding(28, 22, 28, 22)
+            setOnClickListener { addTodoFromInput() }
+        }
+
+        addRow.addView(todoInput)
+        addRow.addView(addTodoBtn)
+        basicTodosSection.addView(addRow)
+
+        val todoScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            ).apply {
+                topMargin = 14
+            }
+            isVerticalScrollBarEnabled = false
+        }
+        basicTodoListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        todoScroll.addView(basicTodoListContainer)
+        basicTodosSection.addView(todoScroll)
+        container.addView(basicTodosSection)
+
+        return container
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildFocusContainer(): LinearLayout {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        // Subtle Page Switcher Indicator
+        val pageTabsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(48, 0, 48, 8)
+        }
+
+        focusPageTabApps = TextView(this).apply {
+            text = "APPS"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.14f
+            setPadding(0, 6, 28, 6)
+            setOnClickListener { snapFocusPage(0) }
+        }
+
+        focusPageTabTodos = TextView(this).apply {
+            text = "TO-DO"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.14f
+            setPadding(0, 6, 20, 6)
+            setOnClickListener { snapFocusPage(1) }
+        }
+
+        pageTabsRow.addView(focusPageTabApps)
+        pageTabsRow.addView(focusPageTabTodos)
+        container.addView(pageTabsRow)
+
+        // Horizontal 2-Page Swipe Container
+        focusPager = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        var downX = 0f
+        focusPager.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val dx = event.x - downX
+                    val targetPage = when {
+                        dx < -pageWidth * 0.15f -> 1
+                        dx > pageWidth * 0.15f -> 0
+                        focusPager.scrollX >= pageWidth / 2 -> 1
+                        else -> 0
+                    }
+                    focusPager.post { snapFocusPage(targetPage) }
+                }
+            }
+            false
+        }
+
+        val pagesTrack = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        // Page 0: Launcher (Clock + Search + Allowed Apps)
+        val appsPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 8, 48, 12)
+            layoutParams = LinearLayout.LayoutParams(
+                pageWidth,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
         }
 
         val clockView = TextClock(this).apply {
@@ -162,49 +452,142 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.MONOSPACE
             letterSpacing = 0.14f
             isAllCaps = true
-            setPadding(4, 6, 0, 24)
+            setPadding(4, 4, 0, 20)
         }
 
-        val headerDivider = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                1
-            )
+        val divider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
             setBackgroundColor(Color.parseColor("#1A1A1A"))
         }
 
-        launcherHeaderSection.addView(clockView)
-        launcherHeaderSection.addView(dateView)
-        launcherHeaderSection.addView(headerDivider)
-        root.addView(launcherHeaderSection)
+        appsPage.addView(clockView)
+        appsPage.addView(dateView)
+        appsPage.addView(divider)
 
-        // Permission Warning Container
-        permissionBox = LinearLayout(this).apply {
+        focusPermissionBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 16, 0, 0)
+            setPadding(0, 12, 0, 0)
         }
-        root.addView(permissionBox)
+        appsPage.addView(focusPermissionBox)
 
-        // Section Label
-        listHeader = TextView(this).apply {
-            text = "SELECT APPS TO BLOCK IN FOCUS MODE"
+        focusSearchInput = makeSearchEditText("Search allowed apps...") {
+            renderAllowedLauncherApps(focusSearchInput.text?.toString()?.trim() ?: "")
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 16
+            }
+        }
+        appsPage.addView(focusSearchInput)
+
+        focusAppScrollView = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            ).apply {
+                topMargin = 12
+            }
+            isVerticalScrollBarEnabled = false
+        }
+        focusAppListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        focusAppScrollView.addView(focusAppListContainer)
+        appsPage.addView(focusAppScrollView)
+
+        // Page 1: Focus To-Do List
+        val todoPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 12)
+            layoutParams = LinearLayout.LayoutParams(
+                pageWidth,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val todoTitle = TextView(this).apply {
+            text = "TO-DO LIST"
+            setTextColor(Color.WHITE)
+            textSize = 28f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }
+
+        focusTodoCountText = TextView(this).apply {
             setTextColor(Color.parseColor("#777777"))
-            textSize = 11f
+            textSize = 12f
             typeface = Typeface.MONOSPACE
-            letterSpacing = 0.12f
-            setPadding(0, 28, 0, 14)
+            letterSpacing = 0.14f
+            setPadding(2, 6, 0, 20)
         }
-        root.addView(listHeader)
 
-        // Search Bar (active in both Basic and Focus modes)
-        searchInput = EditText(this).apply {
-            hint = "Search apps..."
+        val todoDivider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+            setBackgroundColor(Color.parseColor("#1A1A1A"))
+        }
+
+        todoPage.addView(todoTitle)
+        todoPage.addView(focusTodoCountText)
+        todoPage.addView(todoDivider)
+
+        val focusTodoScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            ).apply {
+                topMargin = 12
+            }
+            isVerticalScrollBarEnabled = false
+        }
+        focusTodoListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        focusTodoScroll.addView(focusTodoListContainer)
+        todoPage.addView(focusTodoScroll)
+
+        pagesTrack.addView(appsPage)
+        pagesTrack.addView(todoPage)
+        focusPager.addView(pagesTrack)
+        container.addView(focusPager)
+
+        // Minimalist Bottom Toggle Button
+        bottomToggleButton = Button(this).apply {
+            text = "SWITCH TO BASIC MODE"
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.08f
+            setTextColor(Color.parseColor("#BBBBBB"))
+            setPadding(32, 24, 32, 24)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0D0D0D"))
+                setStroke(2, Color.parseColor("#262626"))
+                cornerRadius = 12f
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(48, 8, 48, 28)
+            }
+            setOnClickListener { toggleMode() }
+        }
+        container.addView(bottomToggleButton)
+
+        return container
+    }
+
+    private fun makeSearchEditText(hintText: String, onTextChangedAction: () -> Unit): EditText {
+        return EditText(this).apply {
+            hint = hintText
             setHintTextColor(Color.parseColor("#555555"))
             setTextColor(Color.WHITE)
             textSize = 15f
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            setPadding(32, 22, 32, 22)
+            setPadding(30, 20, 30, 20)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#0C0C0C"))
                 setStroke(2, Color.parseColor("#242424"))
@@ -213,7 +596,7 @@ class MainActivity : AppCompatActivity() {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    renderCurrentList()
+                    onTextChangedAction()
                 }
                 override fun afterTextChanged(s: Editable?) {}
             })
@@ -226,73 +609,49 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        root.addView(searchInput)
+    }
 
-        // Scrollable App List
-        appScrollView = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            ).apply {
-                topMargin = 14
-            }
-            isVerticalScrollBarEnabled = false
-        }
+    private fun snapFocusPage(page: Int) {
+        currentFocusPage = page.coerceIn(0, 1)
+        focusPager.smoothScrollTo(currentFocusPage * pageWidth, 0)
+        hideKeyboard(focusSearchInput)
+        updateFocusPageIndicators()
+    }
 
-        appListContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        appScrollView.addView(appListContainer)
-        root.addView(appScrollView)
-
-        // Minimalist Bottom Toggle Button (visible in Focus Mode Launcher)
-        bottomToggleButton = Button(this).apply {
-            text = "SWITCH TO BASIC MODE"
-            textSize = 12f
-            typeface = Typeface.MONOSPACE
-            letterSpacing = 0.08f
-            setTextColor(Color.parseColor("#BBBBBB"))
-            setPadding(32, 26, 32, 26)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0D0D0D"))
-                setStroke(2, Color.parseColor("#262626"))
-                cornerRadius = 12f
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = 14
-            }
-            setOnClickListener { toggleMode() }
-        }
-        root.addView(bottomToggleButton)
-
-        setContentView(root)
-
-        refreshUi()
-        loadInstalledAppsAsync()
+    private fun updateFocusPageIndicators() {
+        focusPageTabApps.setTextColor(
+            if (currentFocusPage == 0) Color.WHITE else Color.parseColor("#555555")
+        )
+        focusPageTabTodos.setTextColor(
+            if (currentFocusPage == 1) Color.WHITE else Color.parseColor("#555555")
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (::appScrollView.isInitialized) {
-            appScrollView.scrollTo(0, 0)
-        }
-        if (::searchInput.isInitialized && Prefs.isFocusMode(this)) {
-            searchInput.setText("")
-            hideKeyboard(searchInput)
+        if (Prefs.isFocusMode(this)) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+            if (::focusSearchInput.isInitialized) {
+                focusSearchInput.setText("")
+                hideKeyboard(focusSearchInput)
+            }
+            if (::focusAppScrollView.isInitialized) {
+                focusAppScrollView.scrollTo(0, 0)
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
         blockedSet = Prefs.getBlockedApps(this).toMutableSet()
+        todos = Prefs.getTodos(this).toMutableList()
         refreshUi()
         loadInstalledAppsAsync()
         if (Prefs.isFocusMode(this) && hasAllRequiredPermissions()) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
             startBlockerService()
         }
     }
@@ -310,9 +669,12 @@ class MainActivity : AppCompatActivity() {
             Prefs.setFocusMode(this, false)
             stopService(Intent(this, BlockerService::class.java))
         }
-        searchInput.setText("")
-        hideKeyboard(searchInput)
-        appScrollView.scrollTo(0, 0)
+        basicSearchInput.setText("")
+        focusSearchInput.setText("")
+        hideKeyboard(focusSearchInput)
+        currentFocusPage = 0
+        focusPager.scrollTo(0, 0)
+        focusAppScrollView.scrollTo(0, 0)
         refreshUi()
     }
 
@@ -329,44 +691,56 @@ class MainActivity : AppCompatActivity() {
         val isFocus = Prefs.isFocusMode(this)
         if (isFocus) {
             appTitle.text = "FOCUS MODE"
-            basicHeaderSection.visibility = View.GONE
-            launcherHeaderSection.visibility = View.VISIBLE
-            bottomToggleButton.visibility = View.VISIBLE
-            searchInput.hint = "Search allowed apps..."
-            listHeader.text = "ALLOWED APPS"
-            listHeader.setPadding(0, 8, 0, 12)
+            basicContainer.visibility = View.GONE
+            focusContainer.visibility = View.VISIBLE
+            updateFocusPageIndicators()
+            renderPermissions(focusPermissionBox, isFocus = true)
+            renderAllowedLauncherApps(focusSearchInput.text?.toString()?.trim() ?: "")
+            renderTodoList(focusTodoListContainer, allowDelete = false)
         } else {
             appTitle.text = "MINIMAL PHONE"
-            basicHeaderSection.visibility = View.VISIBLE
-            launcherHeaderSection.visibility = View.GONE
-            bottomToggleButton.visibility = View.GONE
-
-            modeStatusText.text = "MODE: BASIC"
-            toggleModeButton.text = "SWITCH TO FOCUS MODE"
-            toggleModeButton.setBackgroundColor(Color.WHITE)
-            toggleModeButton.setTextColor(Color.BLACK)
-
-            searchInput.hint = "Search apps to block..."
-            listHeader.text = "SELECT APPS TO BLOCK IN FOCUS MODE"
-            listHeader.setPadding(0, 28, 0, 14)
+            basicContainer.visibility = View.VISIBLE
+            focusContainer.visibility = View.GONE
+            renderPermissions(permissionBox, isFocus = false)
+            refreshBasicTabs()
         }
-
-        renderPermissions()
-        renderCurrentList()
     }
 
-    private fun renderPermissions() {
-        permissionBox.removeAllViews()
-        val isFocus = Prefs.isFocusMode(this)
+    private fun refreshBasicTabs() {
+        val appsSelected = currentBasicTab == BasicTab.APPS
+        basicAppsSection.visibility = if (appsSelected) View.VISIBLE else View.GONE
+        basicTodosSection.visibility = if (appsSelected) View.GONE else View.VISIBLE
+
+        styleTabButton(basicTabApps, appsSelected)
+        styleTabButton(basicTabTodos, !appsSelected)
+
+        if (appsSelected) {
+            renderSelectableAppList(basicSearchInput.text?.toString()?.trim() ?: "")
+        } else {
+            renderTodoList(basicTodoListContainer, allowDelete = true)
+        }
+    }
+
+    private fun styleTabButton(tab: TextView, selected: Boolean) {
+        tab.setTextColor(if (selected) Color.BLACK else Color.parseColor("#999999"))
+        tab.background = GradientDrawable().apply {
+            setColor(if (selected) Color.WHITE else Color.parseColor("#111111"))
+            if (!selected) setStroke(2, Color.parseColor("#242424"))
+            cornerRadius = 10f
+        }
+    }
+
+    private fun renderPermissions(targetBox: LinearLayout, isFocus: Boolean) {
+        targetBox.removeAllViews()
 
         if (!hasUsageStatsPermission()) {
-            permissionBox.addView(makePermissionButton("1. Grant Usage Access (Required)") {
+            targetBox.addView(makePermissionButton("1. Grant Usage Access (Required)") {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             })
         }
 
         if (!Settings.canDrawOverlays(this)) {
-            permissionBox.addView(makePermissionButton("2. Grant Display Over Other Apps (Required)") {
+            targetBox.addView(makePermissionButton("2. Grant Display Over Other Apps (Required)") {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:$packageName")
@@ -376,7 +750,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (!isFocus && !Prefs.isAccessibilityServiceEnabled(this)) {
-            permissionBox.addView(makePermissionButton("3. Enable Instant Home Guard (Recommended)") {
+            targetBox.addView(makePermissionButton("3. Enable Instant Home Guard (Recommended)") {
                 openAccessibilitySettings()
             })
         }
@@ -386,7 +760,7 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            permissionBox.addView(makePermissionButton("4. Allow Notifications (Keeps Service Alive)") {
+            targetBox.addView(makePermissionButton("4. Allow Notifications (Keeps Service Alive)") {
                 ActivityCompat.requestPermissions(
                     this,
                     arrayOf(Manifest.permission.POST_NOTIFICATIONS),
@@ -410,7 +784,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             textSize = 13f
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setPadding(32, 22, 32, 22)
+            setPadding(28, 20, 28, 20)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#141414"))
                 setStroke(2, Color.parseColor("#444444"))
@@ -420,7 +794,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = 14
+                bottomMargin = 12
             }
             setOnClickListener { onClick() }
         }
@@ -478,23 +852,18 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     allApps = sorted
-                    renderCurrentList()
+                    if (Prefs.isFocusMode(this)) {
+                        renderAllowedLauncherApps(focusSearchInput.text?.toString()?.trim() ?: "")
+                    } else if (currentBasicTab == BasicTab.APPS) {
+                        renderSelectableAppList(basicSearchInput.text?.toString()?.trim() ?: "")
+                    }
                 }
             }
         }.start()
     }
 
-    private fun renderCurrentList() {
-        val query = searchInput.text?.toString()?.trim() ?: ""
-        if (Prefs.isFocusMode(this)) {
-            renderAllowedLauncherApps(query)
-        } else {
-            renderSelectableAppList(query)
-        }
-    }
-
     private fun renderAllowedLauncherApps(query: String) {
-        appListContainer.removeAllViews()
+        focusAppListContainer.removeAllViews()
         val allowedApps = allApps
             .filter { !blockedSet.contains(it.packageName) }
             .filter { query.isBlank() || it.label.contains(query, ignoreCase = true) }
@@ -511,7 +880,7 @@ class MainActivity : AppCompatActivity() {
                 textSize = 15f
                 setPadding(8, 28, 8, 28)
             }
-            appListContainer.addView(emptyView)
+            focusAppListContainer.addView(emptyView)
             return
         }
 
@@ -531,11 +900,11 @@ class MainActivity : AppCompatActivity() {
                     setBackgroundResource(rippleValue.resourceId)
                 }
                 setOnClickListener {
-                    hideKeyboard(searchInput)
+                    hideKeyboard(focusSearchInput)
                     launchApp(app)
                 }
             }
-            appListContainer.addView(appRow)
+            focusAppListContainer.addView(appRow)
         }
     }
 
@@ -554,7 +923,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderSelectableAppList(query: String) {
-        appListContainer.removeAllViews()
+        basicAppListContainer.removeAllViews()
         val filtered = if (query.isBlank()) {
             allApps
         } else {
@@ -565,7 +934,7 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(16, 22, 16, 22)
+                setPadding(12, 20, 12, 20)
             }
 
             val checkBox = CheckBox(this).apply {
@@ -601,16 +970,134 @@ class MainActivity : AppCompatActivity() {
 
             row.addView(checkBox)
             row.addView(nameText)
-            appListContainer.addView(row)
+            basicAppListContainer.addView(row)
 
             val divider = View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    1
-                )
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
                 setBackgroundColor(Color.parseColor("#181818"))
             }
-            appListContainer.addView(divider)
+            basicAppListContainer.addView(divider)
+        }
+    }
+
+    private fun addTodoFromInput() {
+        val text = todoInput.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return
+        todos.add(0, TodoItem(id = System.currentTimeMillis(), text = text, done = false))
+        Prefs.saveTodos(this, todos)
+        todoInput.setText("")
+        hideKeyboard(todoInput)
+        renderTodoList(basicTodoListContainer, allowDelete = true)
+    }
+
+    private fun renderTodoList(container: LinearLayout, allowDelete: Boolean) {
+        container.removeAllViews()
+
+        val remaining = todos.count { !it.done }
+        if (::focusTodoCountText.isInitialized) {
+            focusTodoCountText.text = "$remaining LEFT · ${todos.size} TOTAL"
+        }
+
+        if (todos.isEmpty()) {
+            val emptyView = TextView(this).apply {
+                text = if (allowDelete) {
+                    "No tasks yet. Add tasks above for Focus Mode."
+                } else {
+                    "No tasks yet.\nAdd tasks in Basic Mode."
+                }
+                setTextColor(Color.parseColor("#666666"))
+                textSize = 15f
+                setPadding(8, 28, 8, 28)
+            }
+            container.addView(emptyView)
+            return
+        }
+
+        for (item in todos) {
+            container.addView(makeTodoRow(item, allowDelete, container))
+            val divider = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+                setBackgroundColor(Color.parseColor("#151515"))
+            }
+            container.addView(divider)
+        }
+    }
+
+    private fun makeTodoRow(
+        item: TodoItem,
+        allowDelete: Boolean,
+        parentContainer: LinearLayout
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(8, 22, 8, 22)
+        }
+
+        val checkBox = CheckBox(this).apply {
+            isChecked = item.done
+            buttonTintList = ColorStateList.valueOf(
+                if (item.done) Color.parseColor("#666666") else Color.WHITE
+            )
+        }
+
+        val labelView = TextView(this).apply {
+            text = item.text
+            textSize = if (allowDelete) 16f else 18f
+            setPadding(20, 0, 12, 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            applyTodoTextStyle(this, item.done)
+        }
+
+        val toggleTodo = {
+            val idx = todos.indexOfFirst { it.id == item.id }
+            if (idx >= 0) {
+                val updated = todos[idx].copy(done = !todos[idx].done)
+                todos[idx] = updated
+                Prefs.saveTodos(this, todos)
+                checkBox.isChecked = updated.done
+                checkBox.buttonTintList = ColorStateList.valueOf(
+                    if (updated.done) Color.parseColor("#666666") else Color.WHITE
+                )
+                applyTodoTextStyle(labelView, updated.done)
+                if (::focusTodoCountText.isInitialized) {
+                    val remaining = todos.count { !it.done }
+                    focusTodoCountText.text = "$remaining LEFT · ${todos.size} TOTAL"
+                }
+            }
+        }
+
+        checkBox.setOnClickListener { toggleTodo() }
+        row.setOnClickListener { toggleTodo() }
+
+        row.addView(checkBox)
+        row.addView(labelView)
+
+        if (allowDelete) {
+            val deleteBtn = TextView(this).apply {
+                text = "×"
+                setTextColor(Color.parseColor("#777777"))
+                textSize = 22f
+                setPadding(24, 4, 12, 4)
+                setOnClickListener {
+                    todos.removeAll { it.id == item.id }
+                    Prefs.saveTodos(this@MainActivity, todos)
+                    renderTodoList(parentContainer, allowDelete = true)
+                }
+            }
+            row.addView(deleteBtn)
+        }
+
+        return row
+    }
+
+    private fun applyTodoTextStyle(textView: TextView, done: Boolean) {
+        if (done) {
+            textView.setTextColor(Color.parseColor("#555555"))
+            textView.paintFlags = textView.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+        } else {
+            textView.setTextColor(Color.parseColor("#EAEAEA"))
+            textView.paintFlags = textView.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
         }
     }
 

@@ -19,10 +19,11 @@ class BlockerService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastForegroundPackage: String? = null
+    private var lastForegroundClass: String? = null
     private var cachedLaunchers: Set<String> = emptySet()
     private var lastLauncherCheckMs: Long = 0L
     private var lastRedirectTimeMs: Long = 0L
-    private val checkIntervalMs = 350L
+    private val checkIntervalMs = 250L
 
     private val monitorRunnable = object : Runnable {
         override fun run() {
@@ -47,8 +48,10 @@ class BlockerService : Service() {
     }
 
     private fun checkCurrentApp() {
-        val currentPkg = getForegroundPackage() ?: return
+        val currentPkg = updateForegroundState() ?: return
         if (currentPkg == packageName || currentPkg == "com.android.systemui") return
+
+        if (Prefs.isRecentsClass(lastForegroundClass)) return
 
         val blocked = Prefs.getBlockedApps(this)
         if (blocked.contains(currentPkg)) {
@@ -56,7 +59,8 @@ class BlockerService : Service() {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
                 )
                 putExtra("blocked_pkg", currentPkg)
             }
@@ -70,20 +74,21 @@ class BlockerService : Service() {
             lastLauncherCheckMs = now
         }
 
-        if (cachedLaunchers.contains(currentPkg) && now - lastRedirectTimeMs > 500L) {
+        if (cachedLaunchers.contains(currentPkg) && now - lastRedirectTimeMs > 450L) {
             lastRedirectTimeMs = now
             val focusIntent = Intent(this, MainActivity::class.java).apply {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
                 )
             }
             startActivity(focusIntent)
         }
     }
 
-    private fun getForegroundPackage(): String? {
+    private fun updateForegroundState(): String? {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val endTime = System.currentTimeMillis()
         val startTime = endTime - 10_000L
@@ -91,16 +96,19 @@ class BlockerService : Service() {
         val events = usm.queryEvents(startTime, endTime)
         val event = UsageEvents.Event()
         var detectedPkg: String? = null
+        var detectedCls: String? = null
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
                 detectedPkg = event.packageName
+                detectedCls = event.className
             }
         }
 
         if (detectedPkg != null) {
             lastForegroundPackage = detectedPkg
+            lastForegroundClass = detectedCls
         }
         return lastForegroundPackage
     }

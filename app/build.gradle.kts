@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+
 android {
     namespace = "com.minimal.focusphone"
     compileSdk = 34
@@ -11,11 +13,29 @@ android {
         applicationId = "com.minimal.focusphone"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = ciRunNumber ?: 1
+        versionName = if (ciRunNumber != null) "1.$ciRunNumber" else "1.0"
+    }
+
+    signingConfigs {
+        val keystorePath = System.getenv("FOCUS_KEYSTORE_PATH")
+        if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
+            create("persistent") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("FOCUS_KEYSTORE_PASS")
+                keyAlias = System.getenv("FOCUS_KEY_ALIAS")
+                keyPassword = System.getenv("FOCUS_KEY_PASS")
+                storeType = "PKCS12"
+            }
+        }
     }
 
     buildTypes {
+        getByName("debug") {
+            signingConfigs.findByName("persistent")?.let {
+                signingConfig = it
+            }
+        }
         release {
             isMinifyEnabled = false
         }

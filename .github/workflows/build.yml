@@ -23,7 +23,18 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Decode persistent signing keystore
+        if: ${{ secrets.FOCUS_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.FOCUS_KEYSTORE_BASE64 }}
+        run: echo "$KEYSTORE_B64" | base64 --decode > "${{ runner.temp }}/focus-signing.p12"
+
       - name: Build Debug APK
+        env:
+          FOCUS_KEYSTORE_PATH: ${{ runner.temp }}/focus-signing.p12
+          FOCUS_KEYSTORE_PASS: ${{ secrets.FOCUS_KEYSTORE_PASS }}
+          FOCUS_KEY_ALIAS: ${{ secrets.FOCUS_KEY_ALIAS }}
+          FOCUS_KEY_PASS: ${{ secrets.FOCUS_KEY_PASS }}
         run: gradle assembleDebug
 
       - name: Upload FocusPhone APK

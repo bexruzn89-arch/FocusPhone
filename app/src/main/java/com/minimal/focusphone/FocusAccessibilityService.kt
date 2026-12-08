@@ -6,7 +6,7 @@ import android.view.accessibility.AccessibilityEvent
 
 /**
  * Instant, low-overhead AccessibilityService that intercepts blocked apps and
- * system launcher transitions while Focus Mode is active.
+ * system launcher transitions while Focus Mode is active, without blocking Recents.
  */
 class FocusAccessibilityService : AccessibilityService() {
 
@@ -32,8 +32,13 @@ class FocusAccessibilityService : AccessibilityService() {
             return
         }
 
+        val cls = event.className?.toString()?.lowercase() ?: ""
+        if (Prefs.isRecentsClass(cls)) {
+            return
+        }
+
         val now = System.currentTimeMillis()
-        if (pkg == lastRedirectPkg && now - lastRedirectTimeMs < 400L) return
+        if (pkg == lastRedirectPkg && now - lastRedirectTimeMs < 300L) return
 
         val blocked = Prefs.getBlockedApps(this)
         if (blocked.contains(pkg)) {
@@ -43,7 +48,8 @@ class FocusAccessibilityService : AccessibilityService() {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
                 )
                 putExtra("blocked_pkg", pkg)
             }
@@ -62,7 +68,8 @@ class FocusAccessibilityService : AccessibilityService() {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
                 )
             }
             startActivity(focusIntent)
