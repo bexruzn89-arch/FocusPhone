@@ -24,10 +24,12 @@ jobs:
           gradle-version: '8.7'
 
       - name: Decode persistent signing keystore
-        if: ${{ secrets.FOCUS_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.FOCUS_KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_B64" | base64 --decode > "${{ runner.temp }}/focus-signing.p12"
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "${{ runner.temp }}/focus-signing.p12"
+          fi
 
       - name: Build Debug APK
         env:

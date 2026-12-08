@@ -2,7 +2,6 @@ package com.minimal.focusphone
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -134,17 +133,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        val hyperOsButton = TextView(this).apply {
-            text = "[HyperOS Setup]"
-            setTextColor(Color.parseColor("#999999"))
-            textSize = 12f
-            typeface = Typeface.MONOSPACE
-            setPadding(16, 8, 0, 8)
-            setOnClickListener { showHyperOsDialog() }
-        }
-
         headerRow.addView(appTitle)
-        headerRow.addView(hyperOsButton)
         root.addView(headerRow)
 
         basicContainer = buildBasicContainer()
@@ -1104,26 +1093,5 @@ class MainActivity : AppCompatActivity() {
     private fun hideKeyboard(view: View) {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(view.windowToken, 0)
-    }
-
-    private fun showHyperOsDialog() {
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Redmi Note 14 Pro (HyperOS) Setup")
-            .setMessage(
-                "To prevent HyperOS from closing Focus Mode in the background:\n\n" +
-                "1. Long-press the Focus app icon -> App info.\n" +
-                "2. Enable 'Autostart'.\n" +
-                "3. Open 'Battery saver' -> select 'No restrictions'.\n" +
-                "4. Open 'Other permissions' -> allow 'Display pop-up windows while running in the background'.\n" +
-                "5. Enable 'Focus Mode Guard' in Accessibility Settings for instant Home-button lock."
-            )
-            .setPositiveButton("Open App Info") { _, _ ->
-                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:$packageName")
-                }
-                startActivity(intent)
-            }
-            .setNegativeButton("Close", null)
-            .show()
     }
 }
