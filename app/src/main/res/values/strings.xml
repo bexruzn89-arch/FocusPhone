@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">Focus Mode Guard</string>
+    <string name="accessibility_service_description">Instantly blocks selected distracting apps and keeps Focus Mode active when pressing Home, without reading screen content.</string>
+</resources>

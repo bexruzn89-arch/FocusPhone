@@ -19,6 +19,9 @@ class BlockerService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastForegroundPackage: String? = null
+    private var cachedLaunchers: Set<String> = emptySet()
+    private var lastLauncherCheckMs: Long = 0L
+    private var lastRedirectTimeMs: Long = 0L
     private val checkIntervalMs = 350L
 
     private val monitorRunnable = object : Runnable {
@@ -58,6 +61,25 @@ class BlockerService : Service() {
                 putExtra("blocked_pkg", currentPkg)
             }
             startActivity(blockIntent)
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        if (now - lastLauncherCheckMs > 30_000L || cachedLaunchers.isEmpty()) {
+            cachedLaunchers = Prefs.getOtherLauncherPackages(this)
+            lastLauncherCheckMs = now
+        }
+
+        if (cachedLaunchers.contains(currentPkg) && now - lastRedirectTimeMs > 500L) {
+            lastRedirectTimeMs = now
+            val focusIntent = Intent(this, MainActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+            startActivity(focusIntent)
         }
     }
 

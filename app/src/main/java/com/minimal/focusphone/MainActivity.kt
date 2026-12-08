@@ -20,6 +20,8 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -65,6 +67,9 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (Prefs.isFocusMode(this@MainActivity)) {
+                    if (!searchInput.text.isNullOrEmpty()) {
+                        searchInput.setText("")
+                    }
                     appScrollView.smoothScrollTo(0, 0)
                 } else {
                     isEnabled = false
@@ -79,30 +84,31 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
-            setPadding(48, 64, 48, 32)
+            setPadding(48, 56, 48, 32)
         }
 
-        // Top Header Row (shared across Basic & Focus Launcher modes)
+        // Top Header Row
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 24)
+            setPadding(0, 0, 0, 20)
         }
 
         appTitle = TextView(this).apply {
             text = "MINIMAL PHONE"
             setTextColor(Color.parseColor("#777777"))
-            textSize = 13f
+            textSize = 12f
             typeface = Typeface.MONOSPACE
-            letterSpacing = 0.15f
+            letterSpacing = 0.16f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val hyperOsButton = TextView(this).apply {
             text = "[HyperOS Setup]"
-            setTextColor(Color.parseColor("#AAAAAA"))
+            setTextColor(Color.parseColor("#999999"))
             textSize = 12f
             typeface = Typeface.MONOSPACE
+            setPadding(16, 8, 0, 8)
             setOnClickListener { showHyperOsDialog() }
         }
 
@@ -117,32 +123,33 @@ class MainActivity : AppCompatActivity() {
 
         modeStatusText = TextView(this).apply {
             setTextColor(Color.WHITE)
-            textSize = 28f
+            textSize = 26f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 8, 0, 28)
+            setPadding(0, 8, 0, 24)
         }
         basicHeaderSection.addView(modeStatusText)
 
         toggleModeButton = Button(this).apply {
-            textSize = 15f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(32, 36, 32, 36)
+            letterSpacing = 0.06f
+            setPadding(32, 34, 32, 34)
             setOnClickListener { toggleMode() }
         }
         basicHeaderSection.addView(toggleModeButton)
         root.addView(basicHeaderSection)
 
-        // Dumb Phone Launcher Clock & Date Section (visible in Focus Mode)
+        // Dumb Phone Launcher Clock & Date Section (Focus Mode)
         launcherHeaderSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 36, 0, 32)
+            setPadding(0, 20, 0, 20)
         }
 
         val clockView = TextClock(this).apply {
             format12Hour = "h:mm"
             format24Hour = "HH:mm"
             setTextColor(Color.WHITE)
-            textSize = 62f
+            textSize = 58f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             letterSpacing = -0.02f
         }
@@ -150,22 +157,31 @@ class MainActivity : AppCompatActivity() {
         val dateView = TextClock(this).apply {
             format12Hour = "EEEE, MMM d"
             format24Hour = "EEEE, MMM d"
-            setTextColor(Color.parseColor("#888888"))
-            textSize = 13f
+            setTextColor(Color.parseColor("#777777"))
+            textSize = 12f
             typeface = Typeface.MONOSPACE
-            letterSpacing = 0.1f
+            letterSpacing = 0.14f
             isAllCaps = true
-            setPadding(4, 8, 0, 0)
+            setPadding(4, 6, 0, 24)
+        }
+
+        val headerDivider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                1
+            )
+            setBackgroundColor(Color.parseColor("#1A1A1A"))
         }
 
         launcherHeaderSection.addView(clockView)
         launcherHeaderSection.addView(dateView)
+        launcherHeaderSection.addView(headerDivider)
         root.addView(launcherHeaderSection)
 
         // Permission Warning Container
         permissionBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 24, 0, 0)
+            setPadding(0, 16, 0, 0)
         }
         root.addView(permissionBox)
 
@@ -173,34 +189,42 @@ class MainActivity : AppCompatActivity() {
         listHeader = TextView(this).apply {
             text = "SELECT APPS TO BLOCK IN FOCUS MODE"
             setTextColor(Color.parseColor("#777777"))
-            textSize = 12f
+            textSize = 11f
             typeface = Typeface.MONOSPACE
-            letterSpacing = 0.1f
-            setPadding(0, 36, 0, 16)
+            letterSpacing = 0.12f
+            setPadding(0, 28, 0, 14)
         }
         root.addView(listHeader)
 
-        // Search Bar (Basic Mode)
+        // Search Bar (active in both Basic and Focus modes)
         searchInput = EditText(this).apply {
             hint = "Search apps..."
             setHintTextColor(Color.parseColor("#555555"))
             setTextColor(Color.WHITE)
             textSize = 15f
-            setPadding(32, 24, 32, 24)
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setPadding(32, 22, 32, 22)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#111111"))
-                setStroke(2, Color.parseColor("#2A2A2A"))
-                cornerRadius = 12f
+                setColor(Color.parseColor("#0C0C0C"))
+                setStroke(2, Color.parseColor("#242424"))
+                cornerRadius = 14f
             }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    if (!Prefs.isFocusMode(this@MainActivity)) {
-                        renderCurrentList()
-                    }
+                    renderCurrentList()
                 }
                 override fun afterTextChanged(s: Editable?) {}
             })
+            setOnEditorActionListener { v, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    hideKeyboard(v)
+                    true
+                } else {
+                    false
+                }
+            }
         }
         root.addView(searchInput)
 
@@ -211,7 +235,7 @@ class MainActivity : AppCompatActivity() {
                 0,
                 1f
             ).apply {
-                topMargin = 16
+                topMargin = 14
             }
             isVerticalScrollBarEnabled = false
         }
@@ -225,20 +249,21 @@ class MainActivity : AppCompatActivity() {
         // Minimalist Bottom Toggle Button (visible in Focus Mode Launcher)
         bottomToggleButton = Button(this).apply {
             text = "SWITCH TO BASIC MODE"
-            textSize = 13f
+            textSize = 12f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#CCCCCC"))
-            setPadding(32, 28, 32, 28)
+            letterSpacing = 0.08f
+            setTextColor(Color.parseColor("#BBBBBB"))
+            setPadding(32, 26, 32, 26)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#0D0D0D"))
-                setStroke(2, Color.parseColor("#2A2A2A"))
-                cornerRadius = 10f
+                setStroke(2, Color.parseColor("#262626"))
+                cornerRadius = 12f
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = 16
+                topMargin = 14
             }
             setOnClickListener { toggleMode() }
         }
@@ -246,8 +271,8 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
 
-        loadInstalledApps()
         refreshUi()
+        loadInstalledAppsAsync()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -256,13 +281,17 @@ class MainActivity : AppCompatActivity() {
         if (::appScrollView.isInitialized) {
             appScrollView.scrollTo(0, 0)
         }
+        if (::searchInput.isInitialized && Prefs.isFocusMode(this)) {
+            searchInput.setText("")
+            hideKeyboard(searchInput)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         blockedSet = Prefs.getBlockedApps(this).toMutableSet()
-        loadInstalledApps()
         refreshUi()
+        loadInstalledAppsAsync()
         if (Prefs.isFocusMode(this) && hasAllRequiredPermissions()) {
             startBlockerService()
         }
@@ -281,6 +310,8 @@ class MainActivity : AppCompatActivity() {
             Prefs.setFocusMode(this, false)
             stopService(Intent(this, BlockerService::class.java))
         }
+        searchInput.setText("")
+        hideKeyboard(searchInput)
         appScrollView.scrollTo(0, 0)
         refreshUi()
     }
@@ -297,18 +328,17 @@ class MainActivity : AppCompatActivity() {
     private fun refreshUi() {
         val isFocus = Prefs.isFocusMode(this)
         if (isFocus) {
-            appTitle.text = "FOCUS LAUNCHER"
+            appTitle.text = "FOCUS MODE"
             basicHeaderSection.visibility = View.GONE
             launcherHeaderSection.visibility = View.VISIBLE
-            searchInput.visibility = View.GONE
             bottomToggleButton.visibility = View.VISIBLE
+            searchInput.hint = "Search allowed apps..."
             listHeader.text = "ALLOWED APPS"
             listHeader.setPadding(0, 8, 0, 12)
         } else {
             appTitle.text = "MINIMAL PHONE"
             basicHeaderSection.visibility = View.VISIBLE
             launcherHeaderSection.visibility = View.GONE
-            searchInput.visibility = View.VISIBLE
             bottomToggleButton.visibility = View.GONE
 
             modeStatusText.text = "MODE: BASIC"
@@ -316,8 +346,9 @@ class MainActivity : AppCompatActivity() {
             toggleModeButton.setBackgroundColor(Color.WHITE)
             toggleModeButton.setTextColor(Color.BLACK)
 
+            searchInput.hint = "Search apps to block..."
             listHeader.text = "SELECT APPS TO BLOCK IN FOCUS MODE"
-            listHeader.setPadding(0, 36, 0, 16)
+            listHeader.setPadding(0, 28, 0, 14)
         }
 
         renderPermissions()
@@ -344,12 +375,18 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
+        if (!isFocus && !Prefs.isAccessibilityServiceEnabled(this)) {
+            permissionBox.addView(makePermissionButton("3. Enable Instant Home Guard (Recommended)") {
+                openAccessibilitySettings()
+            })
+        }
+
         if (!isFocus &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            permissionBox.addView(makePermissionButton("3. Allow Notifications (Keeps Service Alive)") {
+            permissionBox.addView(makePermissionButton("4. Allow Notifications (Keeps Service Alive)") {
                 ActivityCompat.requestPermissions(
                     this,
                     arrayOf(Manifest.permission.POST_NOTIFICATIONS),
@@ -357,23 +394,11 @@ class MainActivity : AppCompatActivity() {
                 )
             })
         }
-
-        if (!isFocus && !isDefaultLauncher()) {
-            permissionBox.addView(makePermissionButton("Set Focus as Default Home Launcher (Optional)") {
-                openHomeLauncherSettings()
-            })
-        }
     }
 
-    private fun isDefaultLauncher(): Boolean {
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val resolveInfo = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-        return resolveInfo?.activityInfo?.packageName == packageName
-    }
-
-    private fun openHomeLauncherSettings() {
+    private fun openAccessibilitySettings() {
         try {
-            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         } catch (_: Exception) {
             startActivity(Intent(Settings.ACTION_SETTINGS))
         }
@@ -385,17 +410,17 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             textSize = 13f
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setPadding(32, 24, 32, 24)
+            setPadding(32, 22, 32, 22)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#181818"))
-                setStroke(2, Color.WHITE)
-                cornerRadius = 10f
+                setColor(Color.parseColor("#141414"))
+                setStroke(2, Color.parseColor("#444444"))
+                cornerRadius = 12f
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = 16
+                bottomMargin = 14
             }
             setOnClickListener { onClick() }
         }
@@ -424,49 +449,67 @@ class MainActivity : AppCompatActivity() {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    private fun loadInstalledApps() {
+    private fun loadInstalledAppsAsync() {
         val pm = packageManager
-        val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-        }
-        val resolved = pm.queryIntentActivities(mainIntent, 0)
-        val items = mutableListOf<AppItem>()
-        val seen = mutableSetOf<String>()
+        val selfPkg = packageName
+        val blockedSnapshot = blockedSet.toSet()
 
-        for (info in resolved) {
-            val pkg = info.activityInfo.packageName
-            if (pkg == packageName || seen.contains(pkg)) continue
-            seen.add(pkg)
-            val label = info.loadLabel(pm)?.toString() ?: pkg
-            items.add(AppItem(label, pkg))
-        }
+        Thread {
+            val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            val resolved = pm.queryIntentActivities(mainIntent, 0)
+            val items = mutableListOf<AppItem>()
+            val seen = mutableSetOf<String>()
 
-        allApps = items.sortedWith(
-            compareByDescending<AppItem> { blockedSet.contains(it.packageName) }
-                .thenBy { it.label.lowercase() }
-        )
+            for (info in resolved) {
+                val pkg = info.activityInfo.packageName
+                if (pkg == selfPkg || seen.contains(pkg)) continue
+                seen.add(pkg)
+                val label = info.loadLabel(pm)?.toString() ?: pkg
+                items.add(AppItem(label, pkg))
+            }
+
+            val sorted = items.sortedWith(
+                compareByDescending<AppItem> { blockedSnapshot.contains(it.packageName) }
+                    .thenBy { it.label.lowercase() }
+            )
+
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    allApps = sorted
+                    renderCurrentList()
+                }
+            }
+        }.start()
     }
 
     private fun renderCurrentList() {
+        val query = searchInput.text?.toString()?.trim() ?: ""
         if (Prefs.isFocusMode(this)) {
-            renderAllowedLauncherApps()
+            renderAllowedLauncherApps(query)
         } else {
-            renderSelectableAppList(searchInput.text?.toString() ?: "")
+            renderSelectableAppList(query)
         }
     }
 
-    private fun renderAllowedLauncherApps() {
+    private fun renderAllowedLauncherApps(query: String) {
         appListContainer.removeAllViews()
         val allowedApps = allApps
             .filter { !blockedSet.contains(it.packageName) }
+            .filter { query.isBlank() || it.label.contains(query, ignoreCase = true) }
             .sortedBy { it.label.lowercase() }
 
         if (allowedApps.isEmpty()) {
             val emptyView = TextView(this).apply {
-                text = "All apps are hidden.\nSwitch to Basic Mode to allow apps."
+                text = if (query.isBlank()) {
+                    "All apps are hidden.\nSwitch to Basic Mode to allow apps."
+                } else {
+                    "No allowed apps matching \"$query\"."
+                }
                 setTextColor(Color.parseColor("#666666"))
                 textSize = 15f
-                setPadding(8, 32, 8, 32)
+                setPadding(8, 28, 8, 28)
             }
             appListContainer.addView(emptyView)
             return
@@ -479,15 +522,18 @@ class MainActivity : AppCompatActivity() {
             val appRow = TextView(this).apply {
                 text = app.label
                 setTextColor(Color.parseColor("#EAEAEA"))
-                textSize = 21f
+                textSize = 20f
                 typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                setPadding(8, 26, 8, 26)
+                setPadding(12, 24, 12, 24)
                 isClickable = true
                 isFocusable = true
                 if (hasRipple) {
                     setBackgroundResource(rippleValue.resourceId)
                 }
-                setOnClickListener { launchApp(app) }
+                setOnClickListener {
+                    hideKeyboard(searchInput)
+                    launchApp(app)
+                }
             }
             appListContainer.addView(appRow)
         }
@@ -519,7 +565,7 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(16, 24, 16, 24)
+                setPadding(16, 22, 16, 22)
             }
 
             val checkBox = CheckBox(this).apply {
@@ -568,6 +614,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun hideKeyboard(view: View) {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
     private fun showHyperOsDialog() {
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Redmi Note 14 Pro (HyperOS) Setup")
@@ -576,7 +627,8 @@ class MainActivity : AppCompatActivity() {
                 "1. Long-press the Focus app icon -> App info.\n" +
                 "2. Enable 'Autostart'.\n" +
                 "3. Open 'Battery saver' -> select 'No restrictions'.\n" +
-                "4. Open 'Other permissions' -> allow 'Display pop-up windows while running in the background'."
+                "4. Open 'Other permissions' -> allow 'Display pop-up windows while running in the background'.\n" +
+                "5. Enable 'Focus Mode Guard' in Accessibility Settings for instant Home-button lock."
             )
             .setPositiveButton("Open App Info") { _, _ ->
                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
