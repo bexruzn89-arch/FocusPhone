@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Minimalist four-corner focus brackets -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M32,42 L32,32 L42,32 M66,32 L76,32 L76,42 M76,66 L76,76 L66,76 M42,76 L32,76 L32,66"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+
+    <!-- Padlock shackle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M47,51 L47,47 A7,7 0 0,1 61,47 L61,51"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="butt"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.0" />
+
+    <!-- Padlock body with transparent keyhole cutout -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M45.5,51 L62.5,51 Q65,51 65,53.5 L65,66.5 Q65,69 62.5,69 L45.5,69 Q43,69 43,66.5 L43,53.5 Q43,51 45.5,51 Z M55,59.96 L55,64.2 L53,64.2 L53,59.96 A2.2,2.2 0 1,1 55,59.96 Z" />
+
+</vector>
